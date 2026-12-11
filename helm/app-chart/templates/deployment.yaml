@@ -22,6 +22,10 @@ spec:
       labels:
         {{- include "app.selectorLabels" $ | nindent 8 }}
         app.kubernetes.io/component: {{ $componentNameValue }}
+      {{- with $component.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
       {{- with ($component.terminationGracePeriodSeconds | default $.Values.defaults.terminationGracePeriodSeconds) }}
       terminationGracePeriodSeconds: {{ . }}
@@ -92,15 +96,28 @@ spec:
             - name: APP_STAGE
               value: {{ $.Values.stage | quote }}
             {{- include "app.backendEnvVars" (dict "component" $component "root" $) | nindent 12 }}
+            {{- $env := $component.env | default dict }}
             {{- if eq $componentNameValue "frontend" }}
             - name: NEXTAUTH_URL
               value: "https://{{ $component.host }}/auth"
+            {{- if and $component.host (not (hasKey $env "VITE_FRONTEND_URL")) }}
+            - name: VITE_FRONTEND_URL
+              value: "https://{{ $component.host }}"
+            {{- end }}
             {{- end}}
             {{- if and (eq $componentNameValue "frontend") ($.Values.components.backend.enabled) }}
-            - name: NEXT_PUBLIC_BACKEND_URL
-              value: "https://{{ $.Values.components.backend.host }}/api"
-            - name: VITE_BACKEND_URL
-              value: "https://{{ $.Values.components.backend.host }}/api"
+            {{- /* A backend served at / (its own API subdomain) has no /api prefix to rewrite */}}
+            {{- $backendPath := dig "ingress" "path" "" $.Values.components.backend | default "/" }}
+            {{- $backendUrl := printf "https://%s" $.Values.components.backend.host }}
+            {{- if ne $backendPath "/" }}
+            {{- $backendUrl = printf "%s/api" $backendUrl }}
+            {{- end }}
+            {{- range $key := list "NEXT_PUBLIC_BACKEND_URL" "VITE_BACKEND_URL" }}
+            {{- if not (hasKey $env $key) }}
+            - name: {{ $key }}
+              value: {{ $backendUrl | quote }}
+            {{- end }}
+            {{- end }}
             {{- end }}
             {{- if and (eq $componentNameValue "frontend") ($.Values.keycloak.realm) }}
             - name: NEXT_PUBLIC_KEYCLOAK_REALM

@@ -1,0 +1,5 @@
+components:
+  frontend:
+    ingress:
+      redirectHosts:
+      - https://example.invalid/

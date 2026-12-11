@@ -1,0 +1,32 @@
+stage: fixture
+components:
+  backend:
+    enabled: true
+    host: api.example.invalid
+    image:
+      repository: example.invalid/backend
+    ingress:
+      path: /
+    podAnnotations:
+      example.invalid/restart-on: config
+    volumes:
+      - name: signing-key
+        secret:
+          secretName: demo-signing-key
+          defaultMode: 0400
+          items:
+            - key: private.pem
+              path: private.pem
+    volumeMounts:
+      - name: signing-key
+        mountPath: /etc/demo/keys
+        readOnly: true
+  frontend:
+    enabled: true
+    host: app.example.invalid
+    image:
+      repository: example.invalid/frontend
+    ingress:
+      redirectHosts:
+        - example.invalid
+        - www.example.invalid

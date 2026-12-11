@@ -28,6 +28,15 @@
               "null"
             ]
           },
+          "podAnnotations": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
           "command": {
             "$ref": "#/definitions/argv"
           },
@@ -57,6 +66,47 @@
                     },
                     "sizeLimit": {
                       "$ref": "#/definitions/quantity"
+                    }
+                  }
+                },
+                "secret": {
+                  "type": "object",
+                  "required": [
+                    "secretName"
+                  ],
+                  "properties": {
+                    "secretName": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "optional": {
+                      "type": "boolean"
+                    },
+                    "defaultMode": {
+                      "$ref": "#/definitions/fileMode"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "path"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "path": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "mode": {
+                            "$ref": "#/definitions/fileMode"
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -107,6 +157,24 @@
               "null"
             ],
             "minimum": 0
+          },
+          "ingress": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "redirectHosts": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "pattern": "^(\\*\\.)?[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+                }
+              }
+            }
           }
         }
       }
@@ -151,6 +219,11 @@
       "additionalProperties": {
         "$ref": "#/definitions/quantity"
       }
+    },
+    "fileMode": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 511
     }
   }
 }

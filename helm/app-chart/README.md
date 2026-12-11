@@ -70,6 +70,11 @@ serviceAccount:
 - Every component mounts `<release>-<component>-secrets` as `envFrom` with `optional: true`, so the pod starts whether or not that secret exists.
 - `secretName` per component overrides the name; an explicit `secretName` is mounted without `optional`, so a missing secret blocks the pod instead of starting it without its configuration.
 
+### New in 0.10.0
+- The frontend receives `VITE_FRONTEND_URL` (`https://<frontend host>`), and the backend URLs drop `/api` when `components.backend.ingress.path` is `/`, for a backend on its own API subdomain (see Environment Variables). Frontend URL variables set in `env` are no longer emitted a second time.
+- `components.<name>.podAnnotations` and `secret` volumes (see Component runtime).
+- `components.<name>.ingress.redirectHosts` (see Ingress).
+
 ### New in 0.8.0
 - `terminationGracePeriodSeconds` per component, with a fallback at `defaults.terminationGracePeriodSeconds` (see Component runtime). Unset keeps the Kubernetes default of 30 s.
 
@@ -96,7 +101,9 @@ serviceAccount:
 - Define `env` as a map per component.
 - For backend/frontend, URLs are set automatically for inter-component communication:
   - backend: `SERVER_URL`, `FRONTEND_URL` (if frontend enabled)
-  - frontend: `NEXT_PUBLIC_BACKEND_URL` (if backend enabled)
+  - frontend: `NEXTAUTH_URL`, `VITE_FRONTEND_URL` (if the frontend has a `host`), `NEXT_PUBLIC_BACKEND_URL` and `VITE_BACKEND_URL` (if backend enabled)
+- The frontend's backend URL is `https://<backend host>/api` for the default `/api(/|$)(.*)` path, and `https://<backend host>` when `components.backend.ingress.path` is `/` (a dedicated API subdomain such as `api.example.com`).
+- `VITE_FRONTEND_URL`, `VITE_BACKEND_URL` or `NEXT_PUBLIC_BACKEND_URL` set in the frontend's `env` replace the derived value instead of being rendered twice.
 - With `keycloak.realm` set, the backend receives `KEYCLOAK_REALM`, `KEYCLOAK_URL` and `KEYCLOAK_CLIENT_ID`, and the frontend the `NEXT_PUBLIC_`/`VITE_` equivalents. `keycloak.url` (default `https://sso.lyrolab.fr`), `keycloak.clientId` (backend, default `app`) and `keycloak.frontendClientId` (frontend, default `app`) set the values.
 - With `featureFlags.enabled: true`, the backend receives `FLIPT_URL` (default `http://flipt.lyrolab-flipt.svc.cluster.local:8080`, the company Flipt) and `FLIPT_ENVIRONMENT` (default `<fullname>-<stage>`, e.g. `lyrochat-production`, overridable with `featureFlags.environment`). The API token is not a value: put `FLIPT_TOKEN` in the backend secret.
 - `OTEL_EXPORTER_URL` is set when OpenTelemetry is enabled for the component. `components.<name>.otel` is merged over `defaults.otel`, so `otel.enabled: false` on a component turns it off; the chart ships it on for `backend` and off for `frontend`.
@@ -116,6 +123,7 @@ serviceAccount:
 | `args` | Main container `args` | String list |
 | `volumes` | Pod `volumes` | Kubernetes Volume list |
 | `volumeMounts` | Main container `volumeMounts` | Kubernetes VolumeMount list |
+| `podAnnotations` | Pod template `metadata.annotations` | String map |
 
 `terminationGracePeriodSeconds` (component, else `defaults`) sets the pod's total shutdown budget, including any preStop hook and application shutdown after SIGTERM. Unset renders nothing and keeps the Kubernetes default of 30 s. Keep the hook and application's drain deadline within this budget.
 
@@ -133,7 +141,23 @@ components:
 
 `command` and `args` work independently and pass argv unchanged. The chart adds no shell wrapper and does not evaluate templates or shell expressions. Use an explicit shell command if you need one. Missing, null or empty lists emit no keys, keeping image entrypoint defaults. Volumes and mounts belong only to their component; migration init containers receive no new mounts or resource limits.
 
-The schema validates list types, string argv, volume names, absolute mount paths, `emptyDir` shape and resource maps. Other Kubernetes volume sources and mount fields remain usable. Kubernetes validates quantity semantics, duplicate names and volume references.
+A `secret` volume mounts a Kubernetes Secret as files; `secretName` is required:
+
+```yaml
+components:
+  backend:
+    volumes:
+      - name: signing-key
+        secret:
+          secretName: my-app-signing-key
+          defaultMode: 0400
+    volumeMounts:
+      - name: signing-key
+        mountPath: /etc/my-app/keys
+        readOnly: true
+```
+
+The schema validates list types, string argv, volume names, absolute mount paths, `emptyDir` and `secret` shapes, string pod annotations and resource maps. Other Kubernetes volume sources and mount fields remain usable. Kubernetes validates quantity semantics, duplicate names and volume references.
 
 ### 7. Probes
 - Enable per component with `probes.enabled: true` (on by default for `backend`).
@@ -186,6 +210,18 @@ components:
       securityHeaders:
         frameOptions: DENY
         hsts: ""
+```
+
+**Redirect hosts.** `components.<name>.ingress.redirectHosts` lists hostnames that permanently (301) redirect to the component host, keeping the path and query string. They get their own Ingress, `<release>-<component>-redirects`, with the component's ingress class and TLS settings and a `configuration-snippet` rewrite, so the controller must allow snippets. The component needs a `host`.
+
+```yaml
+components:
+  frontend:
+    host: app.example.com
+    ingress:
+      redirectHosts:
+        - example.com
+        - www.example.com
 ```
 
 **Rate limiting.** `rateLimit.rps` sets `nginx.ingress.kubernetes.io/limit-rps` per client IP, with `limit-burst-multiplier` from `rateLimit.burstMultiplier` (default `5`). Unset means unlimited.
@@ -254,7 +290,7 @@ components:
 
 - `deployment.yaml`: Handles Deployments for each enabled component.
 - `service.yaml`: Creates a Service for each enabled component.
-- `ingress.yaml`: Creates Ingress for each enabled component (with smart path/host conventions).
+- `ingress.yaml`: Creates Ingress for each enabled component (with smart path/host conventions), plus a redirect Ingress for its `redirectHosts`.
 - `autoscaling.yaml`: Creates HPA if enabled for a component.
 - `pdb.yaml`: Creates a PodDisruptionBudget if enabled for a component running more than one replica.
 - `_helpers.tpl`: Contains naming, label, and resource helpers.
