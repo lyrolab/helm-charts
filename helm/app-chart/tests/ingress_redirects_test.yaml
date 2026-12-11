@@ -1,0 +1,128 @@
+suite: ingress redirect hosts
+templates:
+  - templates/ingress.yaml
+release:
+  name: demo
+set:
+  components.frontend.enabled: true
+  components.frontend.host: app.lyrolab.fr
+  components.frontend.image.repository: ghcr.io/lyrolab/demo-frontend
+tests:
+  - it: renders no redirect ingress by default
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: demo-app-chart-frontend
+
+  - it: redirects every redirect host permanently to the component host
+    set:
+      components.frontend.ingress.redirectHosts:
+        - lyrolab.fr
+        - www.lyrolab.fr
+    documentSelector:
+      path: metadata.name
+      value: demo-app-chart-frontend-redirects
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            nginx.ingress.kubernetes.io/configuration-snippet: |
+              rewrite ^/(.*)$ https://app.lyrolab.fr/$1 permanent;
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: frontend
+      - equal:
+          path: spec.ingressClassName
+          value: nginx
+      - notExists:
+          path: spec.tls
+      - equal:
+          path: spec.rules
+          value:
+            - host: lyrolab.fr
+              http:
+                paths:
+                  - path: /
+                    pathType: Prefix
+                    backend:
+                      service:
+                        name: demo-app-chart-frontend
+                        port:
+                          number: 80
+            - host: www.lyrolab.fr
+              http:
+                paths:
+                  - path: /
+                    pathType: Prefix
+                    backend:
+                      service:
+                        name: demo-app-chart-frontend
+                        port:
+                          number: 80
+
+  - it: keeps the component ingress unchanged
+    set:
+      components.frontend.ingress.redirectHosts: [lyrolab.fr]
+    documentSelector:
+      path: metadata.name
+      value: demo-app-chart-frontend
+    asserts:
+      - equal:
+          path: spec.rules
+          value:
+            - host: app.lyrolab.fr
+              http:
+                paths:
+                  - path: /
+                    pathType: Prefix
+                    backend:
+                      service:
+                        name: demo-app-chart-frontend
+                        port:
+                          number: 80
+
+  - it: declares TLS and the ingress class for the redirect hosts
+    set:
+      components.frontend.ingress:
+        className: nginx-internal
+        redirectHosts: [lyrolab.fr, www.lyrolab.fr]
+        tls:
+          enabled: true
+    documentSelector:
+      path: metadata.name
+      value: demo-app-chart-frontend-redirects
+    asserts:
+      - equal:
+          path: spec.ingressClassName
+          value: nginx-internal
+      - equal:
+          path: spec.tls
+          value:
+            - hosts: [lyrolab.fr, www.lyrolab.fr]
+              secretName: lyrolab-fr-tls
+
+  - it: renders no redirect ingress when the component ingress is disabled
+    set:
+      components.frontend.ingress:
+        enabled: false
+        redirectHosts: [lyrolab.fr]
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: fails when there is no host to redirect to
+    set:
+      components.frontend.host: ""
+      components.frontend.ingress.redirectHosts: [lyrolab.fr]
+    asserts:
+      - failedTemplate:
+          errorPattern: components.frontend.ingress.redirectHosts needs components.frontend.host
+
+  - it: rejects a redirect host that is a URL
+    set:
+      components.frontend.ingress.redirectHosts: ["https://lyrolab.fr/"]
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications of the schema

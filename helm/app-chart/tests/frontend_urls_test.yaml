@@ -1,0 +1,92 @@
+suite: frontend urls
+templates:
+  - templates/deployment.yaml
+release:
+  name: demo
+set:
+  components.backend.enabled: true
+  components.backend.host: demo.lyrolab.fr
+  components.backend.image.repository: ghcr.io/lyrolab/demo-backend
+  components.frontend.enabled: true
+  components.frontend.host: demo.lyrolab.fr
+  components.frontend.image.repository: ghcr.io/lyrolab/demo-frontend
+tests:
+  - it: points the frontend at /api on the backend host by default
+    documentSelector: {path: metadata.name, value: demo-app-chart-frontend}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: VITE_BACKEND_URL, value: https://demo.lyrolab.fr/api}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NEXT_PUBLIC_BACKEND_URL, value: https://demo.lyrolab.fr/api}
+
+  - it: points the frontend at the root of a backend served at /
+    set:
+      components.backend.host: api.demo.lyrolab.fr
+      components.backend.ingress.path: /
+    documentSelector: {path: metadata.name, value: demo-app-chart-frontend}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: VITE_BACKEND_URL, value: https://api.demo.lyrolab.fr}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NEXT_PUBLIC_BACKEND_URL, value: https://api.demo.lyrolab.fr}
+
+  - it: gives the frontend its own URL
+    documentSelector: {path: metadata.name, value: demo-app-chart-frontend}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: VITE_FRONTEND_URL, value: https://demo.lyrolab.fr}
+
+  - it: renders no frontend URL without a frontend host
+    set:
+      components.frontend.host: ""
+    documentSelector: {path: metadata.name, value: demo-app-chart-frontend}
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: VITE_FRONTEND_URL}
+
+  - it: renders no backend URLs without a backend
+    set:
+      components.backend.enabled: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: VITE_BACKEND_URL}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: NEXT_PUBLIC_BACKEND_URL}
+
+  - it: keeps explicit frontend URLs without emitting duplicates
+    set:
+      components.frontend.env:
+        VITE_BACKEND_URL: https://api.example.com/v2
+        VITE_FRONTEND_URL: https://www.example.com
+    documentSelector: {path: metadata.name, value: demo-app-chart-frontend}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {name: VITE_BACKEND_URL, value: https://api.example.com/v2}
+            - {name: VITE_FRONTEND_URL, value: https://www.example.com}
+            - {name: APP_STAGE, value: ""}
+            - {name: NEXTAUTH_URL, value: https://demo.lyrolab.fr/auth}
+            - {name: NEXT_PUBLIC_BACKEND_URL, value: https://demo.lyrolab.fr/api}
+
+  - it: leaves the backend env unchanged
+    documentSelector: {path: metadata.name, value: demo-app-chart-backend}
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content: {name: VITE_FRONTEND_URL}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: FRONTEND_URL, value: https://demo.lyrolab.fr}

@@ -87,5 +87,45 @@ spec:
                 name: {{ $fullName }}-{{ $componentNameValue }}
                 port:
                   number: {{ $svcPort }}
+{{- with (dig "ingress" "redirectHosts" list $component) }}
+{{- if not $component.host }}
+{{- fail (printf "components.%s.ingress.redirectHosts needs components.%s.host to redirect to" $componentName $componentName) }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullName }}-{{ $componentNameValue }}-redirects
+  labels:
+    {{- include "app.componentLabels" (dict "root" $ "component" $component "name" $componentNameValue) | nindent 4 }}
+  annotations:
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      rewrite ^/(.*)$ https://{{ $component.host }}/$1 permanent;
+spec:
+  {{- if $ingressClassName }}
+  ingressClassName: {{ $ingressClassName }}
+  {{- end }}
+  {{- if $tls.enabled }}
+  tls:
+    - hosts:
+        {{- range . }}
+        - {{ . | quote }}
+        {{- end }}
+      secretName: {{ $tls.secretName }}
+  {{- end }}
+  rules:
+    {{- range . }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullName }}-{{ $componentNameValue }}
+                port:
+                  number: {{ $svcPort }}
+    {{- end }}
+{{- end }}
 {{- end }}
 {{- end }} 

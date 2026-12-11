@@ -352,3 +352,79 @@ tests:
       - equal:
           path: spec.template.spec.terminationGracePeriodSeconds
           value: 150
+
+  - it: renders no pod annotations by default
+    template: templates/deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.metadata.annotations
+
+  - it: annotates the pod template
+    set:
+      components.backend.podAnnotations:
+        reloader.stakater.com/auto: "true"
+        example.com/owner: platform
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            reloader.stakater.com/auto: "true"
+            example.com/owner: platform
+      - notExists:
+          path: metadata.annotations
+
+  - it: rejects a non-string pod annotation
+    set:
+      components.backend.podAnnotations:
+        example.com/replicas: 2
+    template: templates/deployment.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications of the schema
+
+  - it: mounts a secret volume
+    set:
+      components.backend.volumes:
+        - name: signing-key
+          secret:
+            secretName: demo-signing-key
+            optional: false
+            defaultMode: 0400
+            items:
+              - key: private.pem
+                path: keys/private.pem
+      components.backend.volumeMounts:
+        - name: signing-key
+          mountPath: /etc/demo
+          readOnly: true
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: signing-key
+              secret:
+                secretName: demo-signing-key
+                optional: false
+                defaultMode: 256
+                items:
+                  - key: private.pem
+                    path: keys/private.pem
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: signing-key
+              mountPath: /etc/demo
+              readOnly: true
+
+  - it: rejects a secret volume without a secret name
+    set:
+      components.backend.volumes:
+        - name: signing-key
+          secret:
+            optional: true
+    template: templates/deployment.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: values don't meet the specifications of the schema
